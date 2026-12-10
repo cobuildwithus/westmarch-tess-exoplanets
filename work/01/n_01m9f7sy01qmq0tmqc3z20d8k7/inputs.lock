@@ -1,0 +1,14 @@
+[
+  {
+    "archiveId": "mast",
+    "canonicalId": "TESS-LC:tess2020186164531-s0027-0000000150098860-0189-s_lc.fits",
+    "sha256": "94d146a8b98b12e34ee4fac5688110c162c11571cbe9b0f48b3cd86bf279ff6f",
+    "fetchReceiptId": "cf8843f179bbc70bdd35f9e0d457cf35442c81431779d96d2b82bdfe1a8a529c"
+  },
+  {
+    "archiveId": "https",
+    "canonicalId": "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query=select+pl_name,pl_orbper,pl_rade,st_rad+from+pscomppars+where+pl_name=%27TOI-220+b%27&format=json",
+    "sha256": "a970e9c708db2d5d5f74e7781efbe4b8c3cc877449e4d00109c85b622c32cc76",
+    "fetchReceiptId": "7bacc4f667b9cef0e8d7368b7fb209442108b28529b6f798bf237b373ab5d638"
+  }
+]

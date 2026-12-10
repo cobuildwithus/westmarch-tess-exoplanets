@@ -1,0 +1,80 @@
+{
+  "id": "n_01m9f7sy01qmq0tmqc3z20d8k7",
+  "parent": "tess-exoplanets",
+  "kind": "result",
+  "title": "TOI-220 b transit photometry in TESS Sector 27",
+  "shortLabel": "TOI-220 b in Sector 27",
+  "targets": [
+    "uri:tic:150098860"
+  ],
+  "tags": [
+    "tess",
+    "exoplanets",
+    "toi-220-b",
+    "photometry"
+  ],
+  "run": {
+    "cmd": [
+      "python3",
+      "-I",
+      "/work/analyze.py"
+    ]
+  },
+  "claimedState": "supported",
+  "scope": {
+    "unit": "TESS sector light curve",
+    "checked": 1
+  },
+  "meta": {
+    "tic": 150098860,
+    "sector": 27,
+    "planet": "TOI-220 b",
+    "period_days": 10.695264,
+    "reference_epoch_btjd": 1335.902,
+    "duration_hours": 2.239,
+    "catalog_radius_earth": 3.03,
+    "star_radius_solar": 0.858,
+    "total_cadences": 17546,
+    "usable_cadences": 16583,
+    "time_range_btjd": [
+      2036.278291,
+      2060.640829
+    ],
+    "events": [
+      {
+        "cycle": 66,
+        "predicted_btjd": 2041.789424,
+        "core_cadences": 41,
+        "depth_ppm": 963.062
+      },
+      {
+        "cycle": 67,
+        "predicted_btjd": 2052.484688,
+        "core_cadences": 40,
+        "depth_ppm": 900.093
+      }
+    ],
+    "control_windows": 39,
+    "single_event_noise_ppm": 166.132,
+    "control_mean_depth_ppm": -31.293,
+    "depth_ppm": 931.577,
+    "depth_error_ppm": 117.473,
+    "snr": 7.9302,
+    "odd_depth_ppm": 900.093,
+    "even_depth_ppm": 963.062,
+    "odd_minus_even_ppm": -62.97,
+    "odd_minus_even_error_ppm": 234.946,
+    "odd_minus_even_sigma": -0.268,
+    "centroid_shift_xy_pixels": [
+      -0.00010768,
+      -3.71e-05
+    ],
+    "centroid_shift_sigma_2d": 1.065,
+    "implied_radius_earth": 2.85646,
+    "radius_photometric_error_earth": 0.1801,
+    "secondary_windows": 2,
+    "secondary_depth_ppm": 58.058,
+    "secondary_error_ppm": 117.473,
+    "secondary_snr": 0.4942
+  }
+}
