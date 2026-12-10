@@ -40,7 +40,7 @@ Use one TIC and one FITS light curve per result. The host checks each input dige
 
 ## Interpret the certificate
 
-The checker counts quality-zero cadences with finite time and positive finite PDCSAP flux. It splits gaps longer than 0.3 days, fits a clipped Savitzky–Golay continuum per segment, and removes upward flares. The blind box least squares search spans 0.5 days to the lesser of 10 days and the baseline divided by 2.2, with 12 trial durations from 0.03 to 0.22 days. SDE is the peak power above the periodogram mean in standard deviations.
+The checker counts quality-zero cadences with finite time and positive finite PDCSAP flux. It splits gaps longer than 0.3 days, fits a clipped Savitzky–Golay continuum per segment, and removes upward flares. The blind box least squares search spans 0.5 days to the lesser of 13 days and the baseline divided by 2.2, with 12 trial durations from 0.03 to 0.22 days. SDE is the peak power above the periodogram mean in standard deviations.
 
 Set `claimedState` in `entry.yaml` to request a scientific verdict, then rerun the entry check.
 

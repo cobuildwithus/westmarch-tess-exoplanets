@@ -154,7 +154,7 @@ def search(t, flux, centroids):
     noise = max(1.4826 * np.median(np.abs(y - 1)), 1e-6)
     bls = BoxLeastSquares(t, y, dy=np.full_like(y, noise))
     fit = bls.autopower(np.linspace(0.03, 0.22, 12), minimum_period=0.5,
-                        maximum_period=min(10., np.ptp(t) / 2.2), frequency_factor=5.)
+                        maximum_period=min(13., np.ptp(t) / 2.2), frequency_factor=5.)
     i = np.argmax(fit.power)
     period, t0, dur = fit.period[i], fit.transit_time[i], fit.duration[i]
     spread = np.std(fit.power)
