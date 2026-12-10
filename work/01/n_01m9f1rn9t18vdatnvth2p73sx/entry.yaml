@@ -1,0 +1,23 @@
+id: n_01m9f1rn9t18vdatnvth2p73sx
+parent: n_01m9exbgd1m2sfvfagq89pbqhm
+kind: result
+shortLabel: Centroid invariance fail
+title: On-target centroid invariance check (< 3.0 sigma) fails on TIC 4206066 Sector 32 photometry (5.24 sigma offset)
+targets:
+  - uri:tic:4206066
+links:
+  - to: n_01m9exbgd1m2sfvfagq89pbqhm
+    rel: challenges
+    note: 5.24 sigma in-transit centroid shift fails strict 3.0 sigma on-target invariance gate
+run:
+  cmd:
+    - python3
+    - -I
+    - /work/check_centroid.py
+meta:
+  test: on-target-centroid-invariance
+  thresholdSigma: 3.0
+  observedSigma: 5.2376
+artifactMeta:
+  primaryMediaType: application/json
+  codePath: work/01/n_01m9f1rn9t18vdatnvth2p73sx/check_centroid.py
