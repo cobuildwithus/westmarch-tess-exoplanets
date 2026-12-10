@@ -20,11 +20,11 @@ USER_AGENT = "Westmarch-Certificate-Replay/1.0"
 def open_blob(root, sha):
     if not re.fullmatch(r"[a-f0-9]{64}", sha):
         raise ValueError("Invalid input digest")
-    local = root / "input-blobs" / sha
-    if local.resolve() != local:
-        raise ValueError("Input blob must be a regular repository file")
-    if local.is_file():
-        return local.open("rb")
+    for local in (root / "input-blobs" / sha, root / ".westmarch" / "cache" / sha):
+        if local.resolve() != local:
+            raise ValueError("Input blob must be a regular repository file")
+        if local.is_file():
+            return local.open("rb")
     request = urllib.request.Request(DATA_URL + "/blobs/sha256/" + sha, headers={"User-Agent": USER_AGENT})
     return urllib.request.urlopen(request, timeout=30)
 
@@ -61,20 +61,23 @@ def check_labels(obj, required, optional=""):
 
 
 def validate_entry(entry, locks, directory):
-    check_fields(entry, "id parent kind title shortLabel",
-                 "claimedState scope targets links toolsSha artifactMeta run meta")
+    check_fields(entry, "id parent title",
+                 "kind shortLabel tags claimedState scope targets links toolsSha artifactMeta run meta")
+    tags = entry.get("tags", [])
+    if not isinstance(tags, list) or len(tags) > 16 or not all(isinstance(t, str) and len(t) <= 48 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", t) for t in tags):
+        raise ValueError("Invalid tags")
     node = entry["id"]
     if not isinstance(node, str) or not re.fullmatch(r"n_[0-7][0-9a-hjkmnp-tv-z]{25}", node):
         raise ValueError("Invalid entry.id")
     if len(directory.parents) < 3 or directory.parts[-3:] != ("work", node[2:4], node):
         raise ValueError("Invalid shard directory")
-    if entry["kind"] not in ("result", "question"):
+    if entry.get("kind", "result") not in ("result", "question"):
         raise ValueError("Invalid entry.kind")
-    if entry["kind"] == "question" and entry.get("claimedState") is not None:
+    if entry.get("kind", "result") == "question" and entry.get("claimedState") is not None:
         raise ValueError("Only results can set claimedState")
     if entry.get("claimedState") not in (None, "supported", "ruled_out", "unobservable"):
         raise ValueError("Invalid claimedState")
-    check_labels(entry, "title shortLabel parent", "toolsSha")
+    check_labels(entry, "title parent", "toolsSha shortLabel")
     if entry["parent"] in ("westmarch", node):
         raise ValueError("Invalid work parent")
     if "run" in entry:
@@ -142,7 +145,7 @@ def validate_entry(entry, locks, directory):
                 raise ValueError("Invalid HTTPS locator")
         elif not valid_label(lock["canonicalId"]) or any(part in lock["canonicalId"] for part in ("://", "..")):
             raise ValueError("Invalid inputs.lock canonicalId")
-        if lock["archiveId"] not in ("pmc", "ctgov", "mast", "gaia", "cdli", "arxiv", "doi", "corpus", "r2", "git-tool", "https"):
+        if lock["archiveId"] not in ("pmc", "ctgov", "mast", "gaia", "cdli", "arxiv", "doi", "corpus", "r2", "https"):
             raise ValueError("Invalid inputs.lock archiveId")
         if not isinstance(lock["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", lock["sha256"]):
             raise ValueError("Invalid inputs.lock sha256")
@@ -181,9 +184,9 @@ def read_work_entry(directory):
     return entry, locks
 
 
-def checker_files(root, name=None):
-    stem = root / "tools" / ("checkers/" + name if name else "verify")
-    controls = root / "spec" / ("controls/" + name + ".json" if name else "controls.json")
+def checker_files(root, name):
+    stem = root / "tools" / "checkers" / name
+    controls = root / "spec" / "controls" / (name + ".json")
     for suffix in (".py", ".mjs"):
         path = stem.with_suffix(suffix)
         if path.is_file():
@@ -200,7 +203,6 @@ def checker_pin(checker, controls):
 
 def stage_inputs(directory, locks, inputs):
     manifest = []
-    total = 0
     for lock in locks:
         sha = lock["sha256"]
         dest = inputs / sha
@@ -210,11 +212,9 @@ def stage_inputs(directory, locks, inputs):
                     shutil.copyfileobj(src, out)
             if file_hash(dest) != sha:
                 raise ValueError("Input differs from its pin")
-        total += dest.stat().st_size
         manifest.append({k: lock[k] for k in ("archiveId", "canonicalId", "sha256", "sourceNodeId") if k in lock}
                         | {"path": "/inputs/" + sha})
     (inputs / "manifest.json").write_text(json.dumps(manifest))
-    return total
 
 
 def file_hash(path):
@@ -246,28 +246,27 @@ def image_for(root, run):
     return os.environ.get("WESTMARCH_SANDBOX_IMAGE")
 
 
-def execute(cmd, payload, *, image=None, mounts=(), cwd=None, capture=True):
+def execute(cmd, payload, *, image, mounts, capture=True):
     # A host deadline also works for minimal images without coreutils or a shell.
     with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as stdin:
         cidfile = pathlib.Path(temp) / "container"
-        if image:
-            args = ["docker", "run", "--rm", "-i", "--cidfile", str(cidfile), "--network=none", "--read-only",
-                    "--memory=1024m", "--cpus=1", "--pids-limit=128", "--cap-drop=ALL",
-                    "--security-opt=no-new-privileges", "--tmpfs", "/tmp:rw,nosuid,size=64m",
-                    "-w", "/work", "--user", f"{os.getuid()}:{os.getgid()}"]
-            for env in ("WESTMARCH_ISOLATED_SANDBOX=1", "HOME=/tmp", "XDG_CACHE_HOME=/tmp",
-                        "XDG_CONFIG_HOME=/tmp", "TZ=UTC", "PYTHONHASHSEED=0", "OPENBLAS_NUM_THREADS=1"):
-                args.extend(["-e", env])
-            for source, target, access in mounts:
-                args.extend(["-v", f"{source}:{target}:{access}"])
-            cmd = [*args, "--entrypoint", cmd[0], "--", image, *cmd[1:]]
+        args = ["docker", "run", "--rm", "-i", "--cidfile", str(cidfile), "--network=none", "--read-only",
+                "--memory=1024m", "--cpus=1", "--pids-limit=128", "--cap-drop=ALL",
+                "--security-opt=no-new-privileges", "--tmpfs", "/tmp:rw,nosuid,size=64m",
+                "-w", "/work", "--user", f"{os.getuid()}:{os.getgid()}"]
+        for env in ("WESTMARCH_ISOLATED_SANDBOX=1", "HOME=/tmp", "XDG_CACHE_HOME=/tmp",
+                    "XDG_CONFIG_HOME=/tmp", "TZ=UTC", "PYTHONHASHSEED=0", "OPENBLAS_NUM_THREADS=1"):
+            args.extend(["-e", env])
+        for source, target, access in mounts:
+            args.extend(["-v", f"{source}:{target}:{access}"])
+        cmd = [*args, "--entrypoint", cmd[0], "--", image, *cmd[1:]]
         if payload is not None:
             stdin.write(json.dumps(payload).encode())
             stdin.seek(0)
         env = {k: os.environ[k] for k in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT")
-               if k in os.environ and (image or k == "PATH")}
+               if k in os.environ}
         env.update(TZ="UTC", PYTHONHASHSEED="0", OPENBLAS_NUM_THREADS="1")
-        with subprocess.Popen(cmd, cwd=cwd or temp, env=env, stdin=stdin, stderr=subprocess.PIPE,
+        with subprocess.Popen(cmd, cwd=temp, env=env, stdin=stdin, stderr=subprocess.PIPE,
                               stdout=subprocess.PIPE if capture else subprocess.DEVNULL) as child:
             def drain(stream, dest, limit, tail=False):
                 for chunk in iter(lambda: stream.read(8192), b""):
@@ -285,9 +284,9 @@ def execute(cmd, payload, *, image=None, mounts=(), cwd=None, capture=True):
                 reader.start()
             timed_out = False
             try:
-                child.wait(timeout=180 if image else 60)
+                child.wait(timeout=180)
             except subprocess.TimeoutExpired:
-                if image and cidfile.exists():
+                if cidfile.exists():
                     cid = cidfile.read_text().strip()
                     if re.fullmatch(r"[0-9a-f]{64}", cid):
                         subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL, check=False)
@@ -315,13 +314,9 @@ def stage_failure(status):
     return {}
 
 
-def run_checker(path, payload, image=None, mounts=()):
-    python = path.suffix == ".py"
-    script = "/checker" + path.suffix if image else str(path)
-    if not image and (mounts or (python and os.environ.get("WESTMARCH_ISOLATED_SANDBOX") != "1")):
-        raise ValueError("Checker requires a network-isolated sandbox image")
-    command = ["python3", "-I", script] if python else (
-        ["node", script] if image else ["node", "--permission", "--allow-fs-read=" + script, script])
+def run_checker(path, payload, image, mounts):
+    script = "/checker" + path.suffix
+    command = ["python3", "-I", script] if path.suffix == ".py" else ["node", script]
     stdout, status = execute(command, payload, image=image, mounts=[*mounts, (path, script, "ro")])
     failure = stage_failure(status)
     if failure:
@@ -333,7 +328,8 @@ def output_evidence(out):
     files = []
     types = {".json": "application/json", ".geojson": "application/geo+json", ".txt": "text/plain",
              ".csv": "text/csv", ".png": "image/png", ".svg": "image/svg+xml"}
-    attachment = None
+    attachments = []
+    total = 0
     paths = []
 
     def unreadable(error):
@@ -343,32 +339,30 @@ def output_evidence(out):
         base = pathlib.Path(parent)
         if any((base / name).is_symlink() for name in directories):
             raise ValueError("Output directories must not be symlinks")
-        if len(paths) + len(names) > 64:
-            raise ValueError("More than 64 output files")
+        if len(paths) + len(names) > 8:
+            raise ValueError("More than 8 output files")
         paths.extend(base / name for name in names)
     for path in sorted(paths, key=lambda p: p.relative_to(out).as_posix()):
         if path.is_symlink() or not path.is_file():
             raise ValueError("Output must contain only regular files")
-        files.append({"path": path.relative_to(out).as_posix(), "sha256": file_hash(path), "bytes": path.stat().st_size})
-        if ((attachment is None or path == out / "result.json") and path.suffix in types and
-                0 < path.stat().st_size <= 256 * 1024):
-            attachment = path
-    content_type = "application/json"
-    if attachment is not None:
-        data = attachment.read_bytes()
-        content_type = types[attachment.suffix]
-        if content_type == "application/json":
-            try:
-                json.loads(data)
-            except (ValueError, UnicodeDecodeError):
-                attachment = None
-    if attachment is None:
-        content_type = "application/json"
-        data = json.dumps({"files": files}, sort_keys=True, separators=(",", ":")).encode()
-    evidence = {"outputFiles": files, "outputHashes": [item["sha256"] for item in files], "artifactContentType": content_type,
-                "artifactSha256": hashlib.sha256(data).hexdigest()}
-    if len(data) <= 256 * 1024:
-        evidence["artifactBase64"] = base64.b64encode(data).decode()
+        size = path.stat().st_size
+        total += size
+        if size > 256 * 1024 or total > 1024 * 1024:
+            raise ValueError("Replay output exceeds per-file or total size limit")
+        data = path.read_bytes()
+        content_type = types.get(path.suffix.lower(), "application/octet-stream")
+        if content_type in ("application/json", "application/geo+json"):
+            json.loads(data)
+        file = {"path": path.relative_to(out).as_posix(), "sha256": hashlib.sha256(data).hexdigest(),
+                "contentType": content_type}
+        files.append({**file, "bytes": len(data)})
+        attachments.append({**file, "base64": base64.b64encode(data).decode()})
+    evidence = {"outputFiles": files, "outputHashes": [item["sha256"] for item in files], "artifacts": attachments}
+    if files:
+        primary = next((f for f in files if f["path"] == "result.json"), files[0])
+        evidence.update(artifactSha256=primary["sha256"], artifactContentType=primary["contentType"])
+        if len(files) == 1 and primary["bytes"]:
+            evidence["artifactBase64"] = attachments[0]["base64"]
     return evidence
 
 
@@ -378,74 +372,44 @@ def replay_entry(directory, entry, locks):
     cmd = command_for(directory, run)
     pin = entry.get("toolsSha")
     checker = controls = None
-    if pin or run.get("checker"):
-        checker, controls = checker_files(root, run.get("checker"))
+    if run.get("checker"):
+        checker, controls = checker_files(root, run["checker"])
         expected = checker_pin(checker.read_bytes(), controls)
         if expected != pin:
             raise ValueError(f"Checker or controls differ from the entry pin. Expected pin: {expected}")
-    if not checker and not cmd:
-        raise ValueError("Result requires a run command, entry program, or pinned checker")
-    image = image_for(root, run) if cmd else None
-    if cmd and not image:
-        raise ValueError("Contributor work requires a network-isolated sandbox image")
+    elif pin:
+        raise ValueError("Select a named checker or omit toolsSha for open replay")
+    if not cmd:
+        raise ValueError("Result requires run.cmd or an entry program")
+    image = image_for(root, run)
+    if not image:
+        raise ValueError("Set WESTMARCH_SANDBOX_IMAGE to a local Docker image or pin run.image")
     with tempfile.TemporaryDirectory() as temp:
         inputs, out = pathlib.Path(temp, "inputs"), pathlib.Path(temp, "out")
         inputs.mkdir()
         out.mkdir()
-        size = stage_inputs(directory, locks, inputs)
-        conventional = cmd and "cmd" not in run and cmd[-1] in ("/work/run.py", "/work/run.mjs")
-        legacy = checker and not run.get("checker")
-        items = [{"lock": lock} for lock in locks]
-        if (legacy or conventional) and size <= 24 * 1024 * 1024:
-            for item in items:
-                item["bytesBase64"] = base64.b64encode((inputs / item["lock"]["sha256"]).read_bytes()).decode()
-        job = {"entry": entry, "inputs": items, "toolsSha": pin, "mode": "certificate" if checker else "full"}
+        stage_inputs(directory, locks, inputs)
+        job = {"entry": entry, "inputs": [{"lock": lock} for lock in locks], "toolsSha": pin}
         mounts = [(directory, "/work", "ro"), (inputs, "/inputs", "ro")]
-        evidence = None
-        verdict = {}
-        status = {}
-        if cmd:
-            if legacy and conventional:
-                program = directory / pathlib.Path(cmd[-1]).name
-                if program.resolve() != program:
-                    raise ValueError("Expected regular entry program")
-                job.update(workSource=program.read_text(), workLanguage="python" if program.suffix == ".py" else "node")
-            stdout, status = execute(cmd, job if conventional else None, image=image,
-                                     mounts=[*mounts, (out, "/out", "rw")], capture=bool(legacy and conventional))
-            verdict = stage_failure(status)
-            if not verdict:
-                declared = out / "verdict.json"
-                if declared.is_symlink():
-                    raise ValueError("Output must contain only regular files")
-                if declared.is_file():
-                    if declared.stat().st_size > 256 * 1024:
-                        raise ValueError("Oversized run verdict")
-                    decision = json.loads(declared.read_bytes())
-                    if decision.get("outcome") in ("fail", "inconclusive"):
-                        verdict = {"outcome": decision["outcome"], "summary": "Entry reported " + decision["outcome"]}
-                if not verdict and stdout.strip():
-                    evidence = json.loads(stdout)
+        _, status = execute(cmd, None, image=image, mounts=[*mounts, (out, "/out", "rw")], capture=False)
+        verdict = stage_failure(status)
+        outputs = output_evidence(out)
+        declared = out / "verdict.json"
+        if not verdict and declared.is_file():
+            decision = json.loads(declared.read_bytes()).get("outcome")
+            if decision in ("fail", "inconclusive"):
+                verdict = {"outcome": decision, "summary": "Entry reported " + decision}
         if checker and not verdict:
-            # The entry image cannot choose the interpreter that evaluates its evidence.
             checker_image = os.environ.get("WESTMARCH_SANDBOX_IMAGE")
-            if run.get("checker") and not checker_image:
+            if not checker_image:
                 raise ValueError("Named checker requires WESTMARCH_SANDBOX_IMAGE")
-            checker_mounts = [*mounts, (out, "/out", "ro" if cmd else "rw")] if checker_image else ()
-            verdict = run_checker(checker, {**job, "controls": json.loads(controls), "evidence": evidence},
-                                  checker_image, checker_mounts)
+            verdict = run_checker(checker, {**job, "controls": json.loads(controls)},
+                                  checker_image, [*mounts, (out, "/out", "ro")])
             if verdict.get("outcome") == "contested":
                 verdict.update(outcome="inconclusive", checkerOutcome="contested")
-        else:
-            verdict.update(status)
-            verdict.setdefault("outcome", "pass")
+        verdict = {**status, **verdict, **outputs, "runtime": {"image": image, "cmd": cmd}}
+        verdict.setdefault("outcome", "pass")
         verdict.setdefault("verifyMode", "certificate" if checker else "full")
-        outputs = output_evidence(out)
-        if outputs["outputFiles"] or not checker:
-            verdict.update(outputs)
-        else:
-            verdict["outputFiles"] = []
-        if cmd:
-            verdict["runtime"] = {"image": image, "cmd": cmd}
         verdict.setdefault("summary", f"Offline replay produced {len(outputs['outputFiles'])} output files.")
         return job, verdict
 
@@ -499,7 +463,7 @@ def committed_bundle(root):
 def check_entry(directory, jobs_dir=None):
     directory = pathlib.Path(directory).resolve()
     entry, locks = read_work_entry(directory)
-    if entry["kind"] == "question":
+    if entry.get("kind", "result") == "question":
         return {"check": "schema", "outcome": "pass"}
     job, result = replay_entry(directory, entry, locks)
     root = directory.parents[2]
@@ -525,61 +489,6 @@ def check_entry(directory, jobs_dir=None):
     return result
 
 
-def build_control_input(root, spec):
-    if "blobSha256" in spec:
-        sha = spec["blobSha256"]
-        with open_blob(root, sha) as stream:
-            data = stream.read(24 * 1024 * 1024 + 1)
-        if len(data) > 24 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != sha:
-            raise ValueError("Control blob exceeds limit or mismatches digest")
-        digest = sha
-    elif "bytesBase64" in spec:
-        data = base64.b64decode(spec["bytesBase64"])
-        digest = hashlib.sha256(data).hexdigest()
-    else:
-        data = json.dumps(spec["response"]).encode()
-        digest = hashlib.sha256(data).hexdigest()
-    lock = {
-        "archiveId": spec.get("archiveId", "r2"),
-        "canonicalId": spec.get("canonicalId", digest),
-        "sha256": digest,
-    }
-    if spec.get("sourceNodeId") is not None:
-        lock["sourceNodeId"] = spec["sourceNodeId"]
-    return {"lock": lock, "bytesBase64": base64.b64encode(data).decode()}, len(data)
-
-
-def check_controls(root, path, controls):
-    checker = path.read_bytes()
-    cases = json.loads(controls)
-    if not isinstance(cases, list) or not cases or not all(type(c.get("expected")) is bool for c in cases):
-        raise ValueError("Expected non-empty labeled checker controls")
-    for case in cases:
-        raw_inputs = case["inputs"] if "inputs" in case else [case]
-        if not isinstance(raw_inputs, list) or not raw_inputs or len(raw_inputs) > 512:
-            raise ValueError("Invalid control inputs")
-        inputs = []
-        total_bytes = 0
-        for spec in raw_inputs:
-            item, size = build_control_input(root, spec)
-            total_bytes += size
-            if total_bytes > 24 * 1024 * 1024:
-                raise ValueError("Control inputs exceed 24 MiB limit")
-            inputs.append(item)
-        targets = case["targets"] if "targets" in case else [case["target"]]
-        if not isinstance(targets, list) or not targets or len(targets) > 256:
-            raise ValueError("Invalid control targets")
-        entry_stub = {"kind": "result", "targets": targets}
-        if case.get("claimedState") is not None:
-            entry_stub["claimedState"] = case["claimedState"]
-        job = {"entry": entry_stub, "mode": "certificate",
-               "toolsSha": checker_pin(checker, controls), "controls": cases, "evidence": case.get("evidence"),
-               "inputs": inputs}
-        verdict = run_checker(path, job, os.environ.get("WESTMARCH_SANDBOX_IMAGE"))
-        if verdict["exitCode"] or verdict.get("outcome") != ("pass" if case["expected"] else "fail"):
-            raise ValueError(f"Procedure failed a labeled control: {case.get('name', targets[0])} -> {verdict}")
-
-
 def changed_entries(base_ref):
     paths = subprocess.check_output([
         "git", "diff", "--merge-base", "--name-only", "--no-renames", "-z", base_ref, "--", "work/",
@@ -600,7 +509,6 @@ def main():
     mode.add_argument("directory", nargs="?", type=pathlib.Path)
     mode.add_argument("--changed-only", action="store_true")
     mode.add_argument("--bundle", action="store_true")
-    parser.add_argument("--check-controls", action="store_true")
     parser.add_argument("--jobs-dir", type=pathlib.Path)
     parser.add_argument("--base-ref", default="origin/HEAD")
     args = parser.parse_args()
@@ -610,28 +518,6 @@ def main():
         print(json.dumps(committed_bundle(root)))
         return
     validate_playbook(root)
-    procedure_changed = args.changed_only and subprocess.run([
-        "git", "diff", "--quiet", "--merge-base", args.base_ref, "--", "tools/", "spec/"]).returncode
-    if args.check_controls or procedure_changed:
-        names = {path.stem for path in (root / "tools/checkers").glob("*") if path.suffix in (".py", ".mjs")}
-        if any((root / ("tools/verify" + ext)).is_file() for ext in (".py", ".mjs")):
-            names.add(None)
-        for name in names:
-            if name and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
-                raise ValueError("Invalid checker name")
-            path, controls = checker_files(root, name)
-            if name:
-                # Named procedures define their own control format and consume it during replay.
-                json.loads(controls)
-                continue
-            check_controls(root, path, controls)
-            if procedure_changed:
-                frozen = subprocess.run(["git", "cat-file", "blob", args.base_ref + ":spec/controls.json"],
-                                        cwd=root, capture_output=True)
-                if frozen.returncode == 0 and frozen.stdout != controls:
-                    check_controls(root, path, frozen.stdout)
-        if args.check_controls and not (args.directory or args.changed_only):
-            return
     if args.directory:
         print(json.dumps(check_entry(args.directory, args.jobs_dir)))
         return

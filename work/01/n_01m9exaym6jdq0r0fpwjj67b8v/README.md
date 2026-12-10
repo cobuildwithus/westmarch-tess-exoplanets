@@ -1,5 +1,0 @@
-# BLS transit search and false-positive vetting of TESS SPOC targets
-
-Which stars show a repeating dimming in a single TESS sector, and can the light curve distinguish a transit on the target from an eclipsing neighbor? Each result pins one SPOC light curve and searches its detrended photometry with box least squares (BLS) over 0.5–10 d, with the upper limit shortened for brief baselines. A candidate needs a BLS SNR ≥ 7, a peak at least six standard deviations above the mean periodogram power, and at least two sampled transit epochs. Removing the deepest event tests how much of the signal depends on a single dip.
-
-Differences between odd and even transit depths, a secondary eclipse at phase 0.5, and an in-transit centroid shift each motivate a different follow-up test. For each sector, report synthetic injection-recovery completeness as counts at 600, 1200 and 2500 ppm for two-hour boxes at 1.73 and 4.19 d. These trials measure sensitivity at the specified periods in the detrended series.

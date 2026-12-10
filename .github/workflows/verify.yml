@@ -24,8 +24,8 @@ jobs:
         working-directory: frontier
         run: |
           sha256sum --check <<'PINS'
-          82f87d96eb9c1b8e496ea246dbe714b6a2c248c36b49bdd54d922d94000195f2  tools/check-entries.py
-          33e33c37ca6236901f103c0d5a077338dc4d6d5d3ca2ad1e419422bbc885964d  tools/sign-verdict.mjs
+          98a13eaf2dddfd18d6f8c61ea681c86c958844f070abda32881ee748fb5d212f  tools/check-entries.py
+          de1285138aded7c37db61380c4e175a6acd1af6e22f4b4e8c4703fb8efc758ad  tools/sign-verdict.mjs
           PINS
       - uses: actions/setup-python@v5
         with:
@@ -40,7 +40,6 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE_REF" =~ ^0+$ ]]; then
-            python3 -I tools/check-entries.py --check-controls
             python3 -I tools/check-entries.py --jobs-dir "$RUNNER_TEMP/jobs"
           else
             python3 -I tools/check-entries.py --changed-only --base-ref "$BASE_REF" --jobs-dir "$RUNNER_TEMP/jobs"

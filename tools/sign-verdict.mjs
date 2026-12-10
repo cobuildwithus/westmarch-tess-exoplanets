@@ -4,6 +4,15 @@ import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 const digest = (value) => createHash("sha256").update(value).digest("hex")
+const contentTypes = new Set([
+  "application/json",
+  "text/plain",
+  "text/csv",
+  "image/png",
+  "image/svg+xml",
+  "application/geo+json",
+  "application/octet-stream",
+])
 function canonical(value) {
   if (!value || typeof value !== "object") return JSON.stringify(value)
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]"
@@ -25,9 +34,10 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     !sha(gitAuthor) ||
     (commitSha !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commitSha)) ||
     (job.toolsSha != null && !sha(job.toolsSha)) ||
-    (job.toolsSha == null && (job.entry.run?.checker || verdict.verifyMode !== "full" || !verdict.runtime?.cmd?.length)) ||
+    (job.toolsSha == null &&
+      (job.entry.run?.checker || verdict.verifyMode !== "full" || !verdict.runtime?.cmd?.length)) ||
     (job.toolsSha ?? null) !== (job.entry.toolsSha ?? null) ||
-    !["full", "certificate", "stratified_audit"].includes(verdict.verifyMode) ||
+    !["full", "certificate"].includes(verdict.verifyMode) ||
     !["pass", "fail", "contested", "inconclusive"].includes(verdict.outcome) ||
     typeof verdict.summary !== "string" ||
     !verdict.summary.length ||
@@ -49,7 +59,12 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
       ))
   )
     throw new Error("Invalid replay verdict")
-  const meta = { ...(commitSha && { commitSha }), gitAuthor, mode: verdict.verifyMode, jobSha256: digest(canonical(job)) }
+  const meta = {
+    ...(commitSha && { commitSha }),
+    gitAuthor,
+    mode: verdict.verifyMode,
+    jobSha256: digest(canonical(job)),
+  }
   for (const field of [
     "summary",
     "measuredChecked",
@@ -68,6 +83,37 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     "attestedRefutes",
   ])
     if (verdict[field] !== undefined) meta[field] = verdict[field]
+  const artifacts = verdict.artifacts
+  if (artifacts !== undefined) {
+    if (
+      !Array.isArray(artifacts) ||
+      artifacts.length > 8 ||
+      artifacts.length !== meta.outputFiles?.length
+    )
+      throw new Error("Invalid output manifest")
+    let total = 0
+    const paths = new Set()
+    for (const [index, file] of artifacts.entries()) {
+      const signed = meta.outputFiles[index]
+      const bytes = Buffer.from(file.base64, "base64")
+      total += bytes.length
+      if (
+        !contentTypes.has(file.contentType) ||
+        paths.has(file.path) ||
+        signed.path !== file.path ||
+        signed.sha256 !== file.sha256 ||
+        signed.contentType !== file.contentType ||
+        signed.bytes !== bytes.length ||
+        bytes.length > 256 * 1024 ||
+        total > 1024 * 1024 ||
+        bytes.toString("base64") !== file.base64 ||
+        digest(bytes) !== file.sha256
+      )
+        throw new Error("Invalid replay attachment")
+      paths.add(file.path)
+    }
+    meta.attachedOutputs = true
+  }
   const fields = {
     nodeId: job.entry.id,
     gitSha,
@@ -87,8 +133,7 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
   const key = createPrivateKey(pem.replaceAll("\\n", "\n"))
   if (key.asymmetricKeyType !== "ed25519") throw new Error("Expected an Ed25519 verifier key")
   const type = verdict.artifactContentType ?? "application/json"
-  if (!["application/json", "text/plain", "text/csv", "image/png", "image/svg+xml", "application/geo+json"].includes(type))
-    throw new Error("Unsupported artifactContentType")
+  if (!contentTypes.has(type)) throw new Error("Unsupported artifactContentType")
   let artifactBase64
   if (verdict.artifactBase64 !== undefined) {
     if (typeof verdict.artifactBase64 !== "string" || typeof verdict.artifactSha256 !== "string")
@@ -104,6 +149,7 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     record,
     publicKey: createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64"),
     signature: sign(null, Buffer.from(canonical(record)), key).toString("hex"),
+    ...(artifacts && { artifacts }),
     ...(artifactBase64 !== undefined && { artifactBase64 }),
   }
 }
