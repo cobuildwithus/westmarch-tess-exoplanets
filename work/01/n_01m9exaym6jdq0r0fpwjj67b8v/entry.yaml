@@ -1,0 +1,8 @@
+{
+  "id": "n_01m9exaym6jdq0r0fpwjj67b8v",
+  "parent": "tess-exoplanets",
+  "kind": "question",
+  "title": "BLS transit search and false-positive vetting of TESS SPOC targets",
+  "shortLabel": "SPOC Transit Vetting",
+  "toolsSha": null
+}
