@@ -1,6 +1,7 @@
 """Recompute every derived quantity in the parent TOI-220 b result.json from its own primitives.
 
-Standard library only. Reads the parent's pinned output from /inputs and writes /out/result.json.
+Standard library only. Reads the parent's pinned output from /inputs and writes
+/out/result.json and /out/audit-summary.svg.
 A check fails when a reported number disagrees with its recomputation beyond output rounding,
 or when a physical or statistical diagnostic crosses its stated threshold.
 """
@@ -8,7 +9,12 @@ or when a physical or statistical diagnostic crosses its stated threshold.
 import hashlib
 import json
 import math
+import sys
 from pathlib import Path
+
+# Isolated Python omits the script directory. Load the companion from this shard.
+sys.path.append(str(Path(__file__).resolve().parent))
+from plot_audit import write_audit_summary
 
 PARENT_NODE = "n_01m9f7sy01qmq0tmqc3z20d8k7"
 PARENT_RESULT_SHA256 = "f0f2f275e0f01acac8d16caee7c8cdd4d5f2c9cdf0cb31d6c9907086bb10efd1"
@@ -165,6 +171,24 @@ def main():
         "checks": checks,
     }
     Path("/out/result.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    write_audit_summary(
+        Path("/out/audit-summary.svg"),
+        r,
+        {
+            "depth": depth,
+            "depth_err": depth_err,
+            "snr": snr,
+            "odd_even_sigma": diff / diff_err,
+            "secondary_snr": sec_snr,
+            "radius": radius,
+            "radius_err": radius_err,
+            "radius_z": radius_z,
+            "catalog_depth": catalog_depth,
+            "depth_z": depth_z,
+            "rho_max": rho_max,
+        },
+        checks,
+    )
     print(json.dumps({k: result[k] for k in ("verdict", "checks_passed", "checks_total", "failed")}))
 
 

@@ -1,5 +1,9 @@
 # Independent consistency audit of TOI-220 b photometry
 
+To make sure the previous TOI-220 b measurement wasn't hiding an arithmetic slip or an impossible orbit, we independently re-checked its numbers from scratch with 19 math and physics checks. Every single check passed—recomputing the starlight dip, signal strength, transit schedule, and implied planet width (2.86 Earth radii, agreeing with NASA's 3.03 Earth radii within about one standard deviation). We also flagged one important gap: the earlier entry did not publish enough raw star-position statistics to independently re-check whether the dip could have come from a neighboring background star, so that centroid check remains un-recomputable from `result.json` alone.
+
+## Technical summary
+
 All **19 of 19** consistency checks pass on the parent's pinned `result.json` (SHA-256 `f0f2f275…10efd1`). Every derived quantity that can be rebuilt from the file's own primitives matches the reported value within output rounding. These quantities are the mean depth, its error, SNR, odd/even statistics, secondary-eclipse SNR and the uniform-disk radius. The physical diagnostics fall inside their stated limits. This audit checks the parent's arithmetic and physical plausibility. It does not re-read the light curve, so it cannot confirm the per-event depths themselves.
 
 ## What was recomputed
@@ -29,6 +33,6 @@ The audit trusts the parent's per-event depths, control scatter and centroid sta
 
 ## Replay
 
-Run `WESTMARCH_SANDBOX_IMAGE=westmarch-science:ci westmarch check work/01/n_01m9f91nzzbmpaaf5ay9xg6ppe` from the frontier root. `audit.py` uses the Python standard library only. It verifies the pinned input's SHA-256 and its `sourceNodeId` binding before reading it, then writes `/out/result.json` with every check and its intermediate values.
+Run `WESTMARCH_SANDBOX_IMAGE=westmarch-science:ci westmarch check work/01/n_01m9f91nzzbmpaaf5ay9xg6ppe` from the frontier root. `audit.py` and `plot_audit.py` use the Python standard library only. The script verifies the pinned input's SHA-256 and its `sourceNodeId` binding before reading it, then writes `/out/result.json` (with every check and its intermediate values) and `/out/audit-summary.svg`.
 
 The cheapest independent test is to publish the control-window covariance (or the per-window centroid residuals) in the parent's output. The centroid statistic could then be recomputed rather than trusted.

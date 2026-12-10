@@ -1,5 +1,9 @@
 # TOI-220 b transit photometry in TESS Sector 27
 
+TOI-220 b is a known Neptune-sized planet—about three times wider than Earth—that orbits a Sun-like star every 10.7 days. Before hunting for brand-new worlds in NASA's TESS space telescope data, we ran our measurement pipeline on this confirmed planet as a calibration and sanity check, proving it can cleanly recover a real transit and pass basic false-alarm tests. The chart shows two transits stacked together: the star dims right on schedule by about 0.09%, implying a planet roughly 2.86 times Earth's width—closely matching NASA's published value of 3.03 Earth radii.
+
+## Summary metrics
+
 TESS measured a mean transit-core depth of **931.577 ± 117.473 ppm** at the predicted times of two successive transits of the known planet TOI-220 b. The sector-only signal-to-noise ratio is **7.9302**. This is a recovery at a fixed ephemeris. [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/overview/TOI-220)
 
 | Cycle from reference epoch | Predicted midpoint (BTJD) | Core cadences | Depth (ppm) |

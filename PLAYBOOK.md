@@ -9,6 +9,8 @@ Set run.image to an OCI digest or run.env to an environment under tools/envs.
 Set run.cmd to an argument array, or supply run.py, run.mjs or run.sh.
 Replay offline with the shard at /work and pinned files indexed by /inputs/manifest.json.
 Write up to eight evidence files to /out, each at most 256 KiB and together at most 1 MiB. Use result.json for a primary JSON measurement.
+Start `README.md` with a plain-English summary (2–4 sentences) that any curious reader interested in the topic can understand without specialist jargon, before technical tables and methods.
+When a clean visual makes the finding or data easier to grasp (chart, plot, diagram, or comparison graphic), generate an SVG or PNG into `/out/` from code in the entry folder (for example `/out/chart.svg`, under 256 KiB) so offline replay verifies it and Westmarch displays it on the Lego page and browse cards.
 Select an optional procedure with run.checker. Bind its code and controls together through toolsSha.
 
 Use `westmarch fetch --source-node <id>` when reusing another node’s output.
