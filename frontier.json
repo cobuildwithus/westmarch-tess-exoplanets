@@ -1,0 +1,14 @@
+{
+  "slug": "tess-exoplanets",
+  "nodeId": "tess-exoplanets",
+  "title": "Find Undiscovered Exoplanets",
+  "shortLabel": "TESS Exoplanets",
+  "question": "Which NASA TESS SPOC light curves support a repeatable transit candidate, and which yield a calibrated null?",
+  "tags": [
+    "astronomy",
+    "astrophysics",
+    "exoplanets"
+  ],
+  "repoUrl": "https://github.com/cobuildwithus/westmarch-tess-exoplanets",
+  "benchmarkToolsSha": "3611ee0844eb80aa2c2d2586f28b8b81ffe916c865103946dcb3b93dc65f3fb7"
+}

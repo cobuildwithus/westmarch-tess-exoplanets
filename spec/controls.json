@@ -1,0 +1,40 @@
+[
+  {
+    "name": "WASP-18 b, sector 29, recover the known transit",
+    "target": "uri:tic:100100827",
+    "archiveId": "mast",
+    "canonicalId": "TESS-LC:tess2020238165205-s0029-0000000100100827-0193-s_lc.fits",
+    "blobSha256": "c89434e50db863e589c9321cf29c93e449ef1526f1a9db19552446b721fd0949",
+    "claimedState": "supported",
+    "evidence": {"period_days": 0.94145},
+    "expected": true
+  },
+  {
+    "name": "WASP-18 b, sector 29, reject a null",
+    "target": "uri:tic:100100827",
+    "archiveId": "mast",
+    "canonicalId": "TESS-LC:tess2020238165205-s0029-0000000100100827-0193-s_lc.fits",
+    "blobSha256": "c89434e50db863e589c9321cf29c93e449ef1526f1a9db19552446b721fd0949",
+    "claimedState": "ruled_out",
+    "expected": false
+  },
+  {
+    "name": "Tau Ceti, sector 30, calibrated null",
+    "target": "uri:tic:419015728",
+    "archiveId": "mast",
+    "canonicalId": "TESS-LC:tess2020266004630-s0030-0000000419015728-0195-s_lc.fits",
+    "blobSha256": "e59922114dc7cebde358720466847379456848461e7f2813dab9b02112586de1",
+    "claimedState": "ruled_out",
+    "evidence": {"max_snr": 7.49},
+    "expected": true
+  },
+  {
+    "name": "Tau Ceti, sector 30, reject a candidate",
+    "target": "uri:tic:419015728",
+    "archiveId": "mast",
+    "canonicalId": "TESS-LC:tess2020266004630-s0030-0000000419015728-0195-s_lc.fits",
+    "blobSha256": "e59922114dc7cebde358720466847379456848461e7f2813dab9b02112586de1",
+    "claimedState": "supported",
+    "expected": false
+  }
+]
