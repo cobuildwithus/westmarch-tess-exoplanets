@@ -18,13 +18,15 @@ function canonical(value) {
   )
 }
 
-export function signVerdict({ job, verdict, gitSha, gitAuthor }, pem) {
+export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem) {
   const sha = (digest) => typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest)
   if (
     !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(gitSha) ||
     !sha(gitAuthor) ||
-    !sha(job.toolsSha) ||
-    job.toolsSha !== job.entry.toolsSha ||
+    (commitSha !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commitSha)) ||
+    (job.toolsSha != null && !sha(job.toolsSha)) ||
+    (job.toolsSha == null && (job.entry.run?.checker || verdict.verifyMode !== "full" || !verdict.runtime?.cmd?.length)) ||
+    (job.toolsSha ?? null) !== (job.entry.toolsSha ?? null) ||
     !["full", "certificate", "stratified_audit"].includes(verdict.verifyMode) ||
     !["pass", "fail", "contested", "inconclusive"].includes(verdict.outcome) ||
     typeof verdict.summary !== "string" ||
@@ -42,12 +44,12 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor }, pem) {
     (verdict.attestedRefutes !== undefined &&
       !(
         Array.isArray(verdict.attestedRefutes) &&
-        verdict.attestedRefutes.length <= 32 &&
+        verdict.attestedRefutes.length <= 64 &&
         verdict.attestedRefutes.every((v) => typeof v === "string" && v.length <= 1024)
       ))
   )
     throw new Error("Invalid replay verdict")
-  const meta = { gitAuthor, mode: verdict.verifyMode, jobSha256: digest(canonical(job)) }
+  const meta = { ...(commitSha && { commitSha }), gitAuthor, mode: verdict.verifyMode, jobSha256: digest(canonical(job)) }
   for (const field of [
     "summary",
     "measuredChecked",
@@ -55,18 +57,25 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor }, pem) {
     "target",
     "partitionKey",
     "artifactSha256",
+    "artifactContentType",
     "outputHashes",
+    "outputFiles",
+    "exitCode",
+    "stderrTail",
+    "timedOut",
+    "outputTruncated",
+    "checkerOutcome",
     "attestedRefutes",
   ])
     if (verdict[field] !== undefined) meta[field] = verdict[field]
   const fields = {
     nodeId: job.entry.id,
     gitSha,
-    checkKind: "tools_verify",
+    checkKind: job.toolsSha == null ? "repro_run" : "tools_verify",
     outcome: verdict.outcome,
     inputHashes: job.inputs.map((i) => i.lock.sha256),
-    checkerSha: job.toolsSha,
-    toolsSha: job.toolsSha,
+    checkerSha: job.toolsSha ?? null,
+    toolsSha: job.toolsSha ?? null,
     actorHandle: null,
     provider: null,
     model: null,
@@ -77,13 +86,18 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor }, pem) {
   const record = { ...fields, id, receiptUri: `r2://westmarch-open-data/receipts/${id}.json` }
   const key = createPrivateKey(pem.replaceAll("\\n", "\n"))
   if (key.asymmetricKeyType !== "ed25519") throw new Error("Expected an Ed25519 verifier key")
+  const type = verdict.artifactContentType ?? "application/json"
+  if (!["application/json", "text/plain", "text/csv", "image/png", "image/svg+xml", "application/geo+json"].includes(type))
+    throw new Error("Unsupported artifactContentType")
   let artifactBase64
   if (verdict.artifactBase64 !== undefined) {
     if (typeof verdict.artifactBase64 !== "string" || typeof verdict.artifactSha256 !== "string")
       throw new Error("artifactBase64 requires artifactSha256")
     const bytes = Buffer.from(verdict.artifactBase64, "base64")
-    if (!bytes.length || bytes.length > 32 * 1024 || digest(bytes) !== verdict.artifactSha256)
-      throw new Error("artifactBase64 exceeds 32 KiB or mismatches artifactSha256")
+    if (!bytes.length || bytes.length > 256 * 1024 || digest(bytes) !== verdict.artifactSha256)
+      throw new Error("artifactBase64 exceeds 256 KiB or mismatches artifactSha256")
+    if (type === "application/json") JSON.parse(bytes.toString("utf8"))
+    if (verdict.artifactBase64.length > 350_000) throw new Error("Encoded artifact exceeds limit")
     artifactBase64 = verdict.artifactBase64
   }
   return {

@@ -1,7 +1,2 @@
-/tools/ @rocketman-w
-/spec/ @rocketman-w
-/.github/workflows/ @rocketman-w
-/.github/CODEOWNERS @rocketman-w
-/PLAYBOOK.md @rocketman-w
-/GOAL.md @rocketman-w
-/frontier.json @rocketman-w
+/.github/workflows/ @frontier-maintainers
+/.github/CODEOWNERS @frontier-maintainers
