@@ -1,0 +1,21 @@
+{
+  "id": "n_01m9exatfnvne94xdsw8jgtkb5",
+  "parent": "tess-exoplanets",
+  "kind": "result",
+  "title": "Calibrated transit null search of TIC 150098860 in TESS Sector 27",
+  "shortLabel": "TIC 150098860 (Null)",
+  "toolsSha": "3611ee0844eb80aa2c2d2586f28b8b81ffe916c865103946dcb3b93dc65f3fb7",
+  "claimedState": "ruled_out",
+  "targets": [
+    "uri:tic:150098860"
+  ],
+  "scope": {
+    "unit": "stars",
+    "checked": 1,
+    "sensitivity": "100% synthetic injection-recovery at 600/1200/2500 ppm (P=1.73d, 4.19d); max BLS SNR 6.24 (<7.0 threshold); search capped at P=10 d, which excludes confirmed TOI-220 b (P=10.695 d) whose two transits are in this sector"
+  },
+  "artifactMeta": {
+    "primaryMediaType": "text/x-python",
+    "codePath": "run.py"
+  }
+}
