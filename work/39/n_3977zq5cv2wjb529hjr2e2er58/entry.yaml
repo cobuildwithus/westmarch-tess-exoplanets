@@ -1,0 +1,21 @@
+{
+  "id": "n_3977zq5cv2wjb529hjr2e2er58",
+  "parent": "tess-exoplanets",
+  "title": "Review findings for 10.48550/arxiv.2512.00967",
+  "tags": [
+    "paper-review"
+  ],
+  "targets": [
+    "uri:doi:10.48550/arxiv.2512.00967"
+  ],
+  "meta": {
+    "paperReview": "6939ff72b362e496512632c09c2760a8"
+  },
+  "run": {
+    "cmd": [
+      "python3",
+      "-IS",
+      "replay.py"
+    ]
+  }
+}
