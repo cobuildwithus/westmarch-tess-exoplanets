@@ -15,6 +15,10 @@ import urllib.request
 
 DATA_URL = os.environ.get("WESTMARCH_DATA_URL", "https://data.westmarch.org").rstrip("/")
 USER_AGENT = "Westmarch-Certificate-Replay/1.0"
+ALLOWED_RUN_IMAGE = re.compile(
+    r"^(?:(?:docker\.io/library/)?(?:python|node|r-base|alpine|debian|ubuntu|busybox|golang|rust|openjdk|julia)"
+    r"|ghcr\.io/cobuildwithus/[a-z0-9._-]+)@sha256:[a-f0-9]{64}$"
+)
 
 
 def open_blob(root, sha):
@@ -86,8 +90,8 @@ def validate_entry(entry, locks, directory):
         for key in ("env", "checker"):
             if key in run and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", run[key]):
                 raise ValueError(f"Invalid run.{key}")
-        if "image" in run and not re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}", run["image"]):
-            raise ValueError("run.image requires an OCI digest")
+        if "image" in run and not ALLOWED_RUN_IMAGE.fullmatch(run["image"]):
+            raise ValueError("run.image must use an allowlisted official or Westmarch image@sha256 digest")
         if "cmd" in run:
             cmd = run["cmd"]
             if not (isinstance(cmd, list) and 1 <= len(cmd) <= 32 and cmd[0] and
@@ -246,7 +250,7 @@ def image_for(root, run):
     return os.environ.get("WESTMARCH_SANDBOX_IMAGE")
 
 
-def execute(cmd, payload, *, image, mounts, capture=True):
+def execute(cmd, payload, *, image, mounts, capture=True, timeout=180):
     # A host deadline also works for minimal images without coreutils or a shell.
     with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as stdin:
         cidfile = pathlib.Path(temp) / "container"
@@ -284,7 +288,7 @@ def execute(cmd, payload, *, image, mounts, capture=True):
                 reader.start()
             timed_out = False
             try:
-                child.wait(timeout=180)
+                child.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 if cidfile.exists():
                     cid = cidfile.read_text().strip()
@@ -347,8 +351,10 @@ def output_evidence(out):
             raise ValueError("Output must contain only regular files")
         size = path.stat().st_size
         total += size
-        if size > 256 * 1024 or total > 1024 * 1024:
-            raise ValueError("Replay output exceeds per-file or total size limit")
+        if size > 256 * 1024:
+            raise ValueError(f"Output {path.relative_to(out).as_posix()!r} is {size} bytes. Split it into files of at most 256 KiB each.")
+        if total > 1024 * 1024:
+            raise ValueError("Combined replay output exceeds 1 MiB. Keep the primary result and essential evidence.")
         data = path.read_bytes()
         content_type = types.get(path.suffix.lower(), "application/octet-stream")
         if content_type in ("application/json", "application/geo+json"):
@@ -366,8 +372,57 @@ def output_evidence(out):
     return evidence
 
 
+CODE_EXTS = {".py", ".mjs", ".js", ".ts", ".sh", ".r"}
+
+
+def source_evidence(directory, cmd):
+    # The runner mounts the shard at /work and executes argv there without a shell.
+    directory = directory.resolve()
+    candidates = []
+    for index, arg in enumerate(cmd):
+        if arg.startswith("-"):
+            continue
+        path = pathlib.PurePosixPath(arg.removeprefix("/work/"))
+        if path.is_absolute() or ".." in path.parts or "\\" in arg:
+            continue
+        candidate = directory / path
+        if candidate.resolve() != candidate or not candidate.is_file():
+            continue
+        if index or "/" in arg or path.suffix.lower() in CODE_EXTS:
+            candidates.append(candidate)
+            break
+    fixed = ("README.md", "entry.yaml", "inputs.lock", "plan.md", "frozen.sha256")
+    candidates.extend(directory / name for name in fixed)
+    candidates.extend(sorted(p for p in directory.iterdir() if p.suffix.lower() in CODE_EXTS))
+    files, attachments = [], []
+    total = 0
+    for p in dict.fromkeys(candidates):
+        if len(files) == 8:
+            break
+        if p.resolve() != p or not p.is_file():
+            continue
+        size = p.stat().st_size
+        if size > 64 * 1024 or total + size > 192 * 1024:
+            continue
+        data = p.read_bytes()
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        total += size
+        ctype = "application/json" if p.suffix in (".lock", ".json") else "text/plain"
+        if ctype == "application/json":
+            json.loads(data)
+        item = {"path": p.relative_to(directory).as_posix(), "sha256": hashlib.sha256(data).hexdigest(),
+                "contentType": ctype}
+        files.append({**item, "bytes": len(data)})
+        attachments.append({**item, "base64": base64.b64encode(data).decode()})
+    return {"sourceFiles": files, "sourceArtifacts": attachments}
+
+
 def replay_entry(directory, entry, locks):
     root = directory.parents[2]
+    frontier_slug = json.loads((root / "frontier.json").read_text(encoding="utf-8")).get("slug")
     run = entry.get("run", {})
     cmd = command_for(directory, run)
     pin = entry.get("toolsSha")
@@ -394,11 +449,38 @@ def replay_entry(directory, entry, locks):
         _, status = execute(cmd, None, image=image, mounts=[*mounts, (out, "/out", "rw")], capture=False)
         verdict = stage_failure(status)
         outputs = output_evidence(out)
+        sources = source_evidence(directory, cmd)
         declared = out / "verdict.json"
         if not verdict and declared.is_file():
             decision = json.loads(declared.read_bytes()).get("outcome")
             if decision in ("fail", "inconclusive"):
                 verdict = {"outcome": decision, "summary": "Entry reported " + decision}
+        if not verdict and not checker and not any(
+            f["path"] != "verdict.json" and f["bytes"] for f in outputs["outputFiles"]
+        ):
+            verdict = {"outcome": "inconclusive", "summary": "Write a nonempty result or evidence file to /out."}
+        # Anti-hardcoding check: if locked inputs exist, identical outputs on 0-byte inputs means /inputs was ignored.
+        if not verdict and not checker and locks and outputs["outputHashes"]:
+            empty_inputs, empty_out = pathlib.Path(temp, "empty_inputs"), pathlib.Path(temp, "empty_out")
+            empty_inputs.mkdir()
+            empty_out.mkdir()
+            for lock in locks:
+                (empty_inputs / lock["sha256"]).write_bytes(b"")
+            shutil.copyfile(inputs / "manifest.json", empty_inputs / "manifest.json")
+            _, empty_status = execute(
+                cmd, None, image=image,
+                mounts=[(directory, "/work", "ro"), (empty_inputs, "/inputs", "ro"), (empty_out, "/out", "rw")],
+                capture=False, timeout=20,
+            )
+            if empty_status["exitCode"] == 0 and not empty_status.get("timedOut"):
+                try:
+                    if output_evidence(empty_out)["outputHashes"] == outputs["outputHashes"]:
+                        verdict = {
+                            "outcome": "fail",
+                            "summary": "Replay produced identical outputs on empty inputs (hardcoded output detected).",
+                        }
+                except Exception:
+                    pass
         if checker and not verdict:
             checker_image = os.environ.get("WESTMARCH_SANDBOX_IMAGE")
             if not checker_image:
@@ -407,7 +489,11 @@ def replay_entry(directory, entry, locks):
                                   checker_image, [*mounts, (out, "/out", "ro")])
             if verdict.get("outcome") == "contested":
                 verdict.update(outcome="inconclusive", checkerOutcome="contested")
-        verdict = {**status, **verdict, **outputs, "runtime": {"image": image, "cmd": cmd}}
+        verdict = {
+            **status, **verdict, **outputs, **sources,
+            **({"frontierSlug": frontier_slug} if frontier_slug else {}),
+            "runtime": {"image": image, "cmd": cmd},
+        }
         verdict.setdefault("outcome", "pass")
         verdict.setdefault("verifyMode", "certificate" if checker else "full")
         verdict.setdefault("summary", f"Offline replay produced {len(outputs['outputFiles'])} output files.")
@@ -460,24 +546,63 @@ def committed_bundle(root):
     return {"frontier": frontier, "entries": entries}
 
 
+def verify_paper_entry(directory, entry, locks, require_source):
+    # This host code never imports files from the PR. Only the two pinned
+    # programs run, inside the offline container, on the public review export.
+    review = entry.get("meta", {}).get("paperReview")
+    if review is None and "paper-review" not in entry.get("tags", []):
+        return False
+    if not isinstance(review, str) or not re.fullmatch("[0-9a-f]{32}", review):
+        raise ValueError("Invalid paper review")
+    url = "https://westmarch.org/api/v2/paper-review?checkId=" + review + "&format=replay"
+    if (len(locks) != 1 or locks[0]["archiveId"] != "https" or locks[0]["canonicalId"] != url
+            or entry.get("run") != {"cmd": ["python3", "-IS", "replay.py"]}
+            or entry.get("kind", "result") != "result"):
+        raise ValueError("Expected a pinned paper review and replay")
+    pins = {"replay.py": file_hash(pathlib.Path(__file__).with_name("replay-paper.py")),
+            "review_math.py": "9bbe263d86211a5c6d8e773e8229efd220bab08c96196182302ab09f278e7fe8"}
+    for name, digest in pins.items():
+        source = directory / name
+        if name == "review_math.py" and not source.exists() and not source.is_symlink():
+            continue
+        if source.resolve() != source or not source.is_file() or file_hash(source) != digest:
+            raise ValueError("Paper replay interpreter differs from the pinned version")
+    if require_source:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = response.read(1024 * 1024 + 1)
+            if (response.geturl() != url or len(body) > 1024 * 1024
+                    or hashlib.sha256(body).hexdigest() != locks[0]["sha256"]):
+                raise ValueError("Input pin differs from the published paper review")
+    return True
+
+
 def check_entry(directory, jobs_dir=None):
     directory = pathlib.Path(directory).resolve()
     entry, locks = read_work_entry(directory)
+    # Local checks work offline. Every job prepared for signing also checks
+    # its input against the current published findings.
+    paper = verify_paper_entry(directory, entry, locks, require_source=jobs_dir is not None)
     if entry.get("kind", "result") == "question":
         return {"check": "schema", "outcome": "pass"}
     job, result = replay_entry(directory, entry, locks)
+    if paper and result["outcome"] != "pass":
+        raise ValueError("Paper replay did not reproduce the published calculations")
     root = directory.parents[2]
+    # Only the committed target seen at replay can be challenged or replaced.
+    pin_fields = {"refutes": "attestedRefutes", "supersedes": "attestedSupersedes"}
+    for field in pin_fields.values():
+        result.pop(field, None)
     if result["outcome"] == "pass":
-        refutes = []
+        pins = {}
         for link in entry.get("links", []):
-            dst = link["to"]
-            if link["rel"] == "refutes" and re.fullmatch(r"n_[0-7][0-9a-hjkmnp-tv-z]{25}", dst):
+            field, dst = pin_fields.get(link["rel"]), link["to"]
+            if field and re.fullmatch(r"n_[0-7][0-9a-hjkmnp-tv-z]{25}", dst):
                 sha = subprocess.run(["git", "rev-parse", "--verify", f"HEAD:work/{dst[2:4]}/{dst}"],
                                      cwd=root, capture_output=True, text=True)
                 if sha.returncode == 0:
-                    refutes.append(dst + "@" + sha.stdout.strip())
-        if refutes:
-            result["attestedRefutes"] = sorted(set(refutes))
+                    pins.setdefault(field, set()).add(dst + "@" + sha.stdout.strip())
+        result.update({field: sorted(values) for field, values in pins.items()})
     if jobs_dir:
         jobs_dir.mkdir(exist_ok=True)
         shard = str(directory.relative_to(root))

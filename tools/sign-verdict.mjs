@@ -51,12 +51,11 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
         verdict.outputHashes.length <= 64 &&
         verdict.outputHashes.every(sha)
       )) ||
-    (verdict.attestedRefutes !== undefined &&
-      !(
-        Array.isArray(verdict.attestedRefutes) &&
-        verdict.attestedRefutes.length <= 64 &&
-        verdict.attestedRefutes.every((v) => typeof v === "string" && v.length <= 1024)
-      ))
+    [verdict.attestedRefutes, verdict.attestedSupersedes].some(
+      (pins) => pins !== undefined &&
+        !(Array.isArray(pins) && pins.length <= 64 &&
+          pins.every((v) => typeof v === "string" && v.length <= 1024))
+    )
   )
     throw new Error("Invalid replay verdict")
   const meta = {
@@ -66,6 +65,7 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     jobSha256: digest(canonical(job)),
   }
   for (const field of [
+    "frontierSlug",
     "summary",
     "measuredChecked",
     "runtime",
@@ -75,26 +75,23 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     "artifactContentType",
     "outputHashes",
     "outputFiles",
+    "sourceFiles",
     "exitCode",
     "stderrTail",
     "timedOut",
     "outputTruncated",
     "checkerOutcome",
     "attestedRefutes",
+    "attestedSupersedes",
   ])
     if (verdict[field] !== undefined) meta[field] = verdict[field]
-  const artifacts = verdict.artifacts
-  if (artifacts !== undefined) {
-    if (
-      !Array.isArray(artifacts) ||
-      artifacts.length > 8 ||
-      artifacts.length !== meta.outputFiles?.length
-    )
-      throw new Error("Invalid output manifest")
+  function validateAttachmentList(list, manifest, label) {
+    if (!Array.isArray(list) || list.length > 8 || list.length !== manifest?.length)
+      throw new Error(`Invalid ${label} manifest`)
     let total = 0
     const paths = new Set()
-    for (const [index, file] of artifacts.entries()) {
-      const signed = meta.outputFiles[index]
+    for (const [index, file] of list.entries()) {
+      const signed = manifest[index]
       const bytes = Buffer.from(file.base64, "base64")
       total += bytes.length
       if (
@@ -109,10 +106,19 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
         bytes.toString("base64") !== file.base64 ||
         digest(bytes) !== file.sha256
       )
-        throw new Error("Invalid replay attachment")
+        throw new Error(`Invalid ${label} attachment`)
       paths.add(file.path)
     }
+  }
+  const artifacts = verdict.artifacts
+  if (artifacts !== undefined) {
+    validateAttachmentList(artifacts, meta.outputFiles, "output")
     meta.attachedOutputs = true
+  }
+  const sourceArtifacts = verdict.sourceArtifacts
+  if (sourceArtifacts !== undefined) {
+    validateAttachmentList(sourceArtifacts, meta.sourceFiles, "source")
+    meta.attachedSources = true
   }
   const fields = {
     nodeId: job.entry.id,
@@ -150,6 +156,7 @@ export function signVerdict({ job, verdict, gitSha, gitAuthor, commitSha }, pem)
     publicKey: createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64"),
     signature: sign(null, Buffer.from(canonical(record)), key).toString("hex"),
     ...(artifacts && { artifacts }),
+    ...(sourceArtifacts && { sourceArtifacts }),
     ...(artifactBase64 !== undefined && { artifactBase64 }),
   }
 }

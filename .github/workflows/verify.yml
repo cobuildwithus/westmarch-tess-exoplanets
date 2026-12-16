@@ -19,13 +19,14 @@ jobs:
           path: frontier
           fetch-depth: 0
           persist-credentials: false
-      # Only the host runner and signer execute with host privileges; checker code runs in Docker.
-      - name: Check host program digests
+      # Replay programs run only in Docker.
+      - name: Check program digests
         working-directory: frontier
         run: |
           sha256sum --check <<'PINS'
-          98a13eaf2dddfd18d6f8c61ea681c86c958844f070abda32881ee748fb5d212f  tools/check-entries.py
-          de1285138aded7c37db61380c4e175a6acd1af6e22f4b4e8c4703fb8efc758ad  tools/sign-verdict.mjs
+          28b8f8515c072b09064366ef1a15ace9773c2ab9c4d60a5ae535bf7aebc233e3  tools/check-entries.py
+          c17e4f22603e003c064b0eb6a724bfb85d2b062692577b4fce3614900135f5ef  tools/sign-verdict.mjs
+          b387ef65932d6bace6fa8df8b84a1034807b15806def45df1ca0f9ca6dabc378  tools/replay-paper.py
           PINS
       - uses: actions/setup-python@v5
         with:
