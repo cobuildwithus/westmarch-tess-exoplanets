@@ -24,7 +24,7 @@ jobs:
         working-directory: frontier
         run: |
           sha256sum --check <<'PINS'
-          28b8f8515c072b09064366ef1a15ace9773c2ab9c4d60a5ae535bf7aebc233e3  tools/check-entries.py
+          d60b62d3d081aa0e3faa9c6ed4ca028df1da52f5e7867a28827016759ada6250  tools/check-entries.py
           c17e4f22603e003c064b0eb6a724bfb85d2b062692577b4fce3614900135f5ef  tools/sign-verdict.mjs
           b387ef65932d6bace6fa8df8b84a1034807b15806def45df1ca0f9ca6dabc378  tools/replay-paper.py
           PINS
