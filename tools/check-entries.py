@@ -559,13 +559,18 @@ def verify_paper_entry(directory, entry, locks, require_source):
             or entry.get("run") != {"cmd": ["python3", "-IS", "replay.py"]}
             or entry.get("kind", "result") != "result"):
         raise ValueError("Expected a pinned paper review and replay")
-    pins = {"replay.py": file_hash(pathlib.Path(__file__).with_name("replay-paper.py")),
-            "review_math.py": "9bbe263d86211a5c6d8e773e8229efd220bab08c96196182302ab09f278e7fe8"}
-    for name, digest in pins.items():
+    pins = {
+        "replay.py": {file_hash(pathlib.Path(__file__).with_name("replay-paper.py"))},
+        "review_math.py": {
+            "6c87f274151e9812b6847b52b460ae29357adc851493efd99c56aea5419e16d0",  # 0.4.27
+            "9bbe263d86211a5c6d8e773e8229efd220bab08c96196182302ab09f278e7fe8",  # Earlier exports
+        },
+    }
+    for name, digests in pins.items():
         source = directory / name
         if name == "review_math.py" and not source.exists() and not source.is_symlink():
             continue
-        if source.resolve() != source or not source.is_file() or file_hash(source) != digest:
+        if source.resolve() != source or not source.is_file() or file_hash(source) not in digests:
             raise ValueError("Paper replay interpreter differs from the pinned version")
     if require_source:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
